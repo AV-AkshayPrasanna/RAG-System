@@ -1,4 +1,4 @@
-# RAG System — Question Answering over Internship Documents
+# RAG System
 
 A Retrieval-Augmented Generation (RAG) project built in Python for **Task 3 (AI-3)** of the Valentius Kryptix AI / Generative AI internship. It retrieves relevant passages from a small collection of Markdown documents and uses Google Gemini to generate an answer grounded in those passages.
 
