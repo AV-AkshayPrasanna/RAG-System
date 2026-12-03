@@ -1,118 +1,210 @@
-# RAG System: Question Answering over My Internship Documents
+# RAG System — Question Answering over Internship Documents
 
-A Retrieval-Augmented Generation (RAG) pipeline built from scratch in Python for **Task 3 (AI-3)** of the Valentius Kryptix AI/Generative AI internship. It answers questions using my own documents instead of relying only on the LLM's training data.
+A Retrieval-Augmented Generation (RAG) project built in Python for **Task 3 (AI-3)** of the Valentius Kryptix AI / Generative AI internship. It retrieves relevant passages from a small collection of Markdown documents and uses Google Gemini to generate an answer grounded in those passages.
 
-## How it works
+> **Project status:** Core pipeline and chunking tests are included. Live Gemini calls require your own API key and have not been represented here as verified test results.
 
+## Overview
+
+The system follows a simple RAG pipeline:
+
+```text
+Markdown / text files
+        |
+        v
+   chunker.py
+        |
+        v
+    ingest.py  ---- Gemini embeddings
+        |                |
+        v                v
+   ChromaDB <------ vectors + metadata
+        |
+        v
+  retrieve.py  <---- question embedding
+        |
+        v
+    ask.py  ------ Gemini answer grounded in retrieved context
 ```
-data/*.md -> chunker.py -> ingest.py -> Chroma (vector DB)
-                                            |
-question -> retrieve.py (embed question, top-4 chunks)
-                                            |
-                      ask.py (chunks + question -> Gemini -> grounded answer)
-```
 
-| Stage | Details |
+### Pipeline components
+
+| Component | Responsibility |
 |---|---|
-| Documents | 4 real files, about 6,975 words (about 14 pages): internship work summary, Prompt Engineering report, Ajjiba AI README, LLM API Integration article |
-| Chunking | About 300 words per chunk with 50-word overlap, split on paragraph boundaries. Produces 32 chunks |
-| Embeddings | Gemini `gemini-embedding-001` (`RETRIEVAL_DOCUMENT` for chunks, `RETRIEVAL_QUERY` for questions) |
-| Vector database | Chroma (local, persistent, cosine distance) |
-| Retrieval | Top-4 most similar chunks for each question |
-| Generation | Gemini `gemini-3.5-flash-lite`, prompted to answer **only** from the retrieved context |
+| Document loading | Reads `.md` and `.txt` files from `data/` |
+| Chunking | Splits text into bounded 300-word chunks with a 50-word overlap |
+| Embeddings | Uses `gemini-embedding-001` with document/query retrieval task types |
+| Vector storage | Stores document chunks, embeddings, and source metadata in persistent ChromaDB |
+| Retrieval | Retrieves up to four relevant chunks using cosine distance |
+| Generation | Sends retrieved context and the question to Gemini; asks the model to avoid unsupported answers and cite source filenames |
 
-## Project structure
+## Repository structure
 
+```text
+RAG-System/
+├── data/
+│   ├── ajjiba_notes.md
+│   ├── internship_summary.md
+│   ├── llm_api_article.md
+│   └── prompt_engineering_report.md
+├── tests/
+│   └── test_chunker.py
+├── .env.example
+├── .gitignore
+├── README.md
+├── ask.py
+├── chunker.py
+├── ingest.py
+├── requirements.txt
+└── retrieve.py
 ```
-chunker.py    # cleans and chunks the documents
-ingest.py     # embeds chunks and stores them in Chroma
-retrieve.py   # embeds a question and returns the top-k chunks
-ask.py        # answers with RAG and without RAG, side by side
-data/         # the source documents
-```
+
+## Requirements
+
+- Python 3.10 or newer recommended
+- A Google Gemini API key with access to the embedding and generation models configured for this project
+- Internet access for Gemini API requests
 
 ## Setup
 
+### 1. Clone the repository
+
 ```bash
-python -m venv venv
-venv\Scripts\activate        # Mac/Linux: source venv/bin/activate
+git clone https://github.com/AV-AkshayPrasanna/RAG-System.git
+cd RAG-System
+```
+
+### 2. Create and activate a virtual environment
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+**macOS / Linux**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
+
+```bash
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Create a `.env` file in the project root:
+### 4. Configure the API key
 
-```
-GEMINI_API_KEY=your_key_here
+Copy `.env.example` to `.env` and replace the placeholder with your own key:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=your_supported_gemini_generation_model
 ```
 
-Run the pipeline:
+`GEMINI_MODEL` is optional. If omitted, the application uses the default configured in `ask.py`. Keep `.env` private; it is excluded by `.gitignore`. Never commit API keys.
+
+## Run the pipeline
+
+Run commands from the repository root.
+
+### 1. Inspect document chunks
 
 ```bash
-python chunker.py     # inspect the chunks
-python ingest.py      # build the vector database
+python chunker.py
+```
+
+This reports the number and word-count range of chunks generated from the files in `data/`.
+
+### 2. Build or update the vector index
+
+```bash
+python ingest.py
+```
+
+The ingestion step creates the ChromaDB collection if it does not exist, updates existing chunk IDs, and removes IDs that no longer correspond to source chunks. It does not delete and recreate the whole collection on every run.
+
+### 3. Retrieve relevant passages
+
+```bash
 python retrieve.py "Which hex code is Ajjiba's Coral Flame colour?"
-python ask.py "Your question here"
 ```
 
-## Evidence 1: Retrieval returns relevant chunks
+The command prints the retrieved chunk IDs, source filenames, cosine distances, and text excerpts. Lower cosine distance indicates a closer match.
 
-Question: `Which review did the model misclassify in the sentiment experiment?`
+### 4. Compare a plain LLM answer with a RAG answer
 
-All four retrieved chunks came from `prompt_engineering_report`, and rank #2 contains the `T04: Neutral` model output.
-
-```text
-<PASTE the retrieve.py output for this question (the #1 to #4 headers are enough)>
+```bash
+python ask.py "Which hex code is Ajjiba's Coral Flame colour?"
 ```
 
-## Evidence 2: With RAG vs. without RAG
+The command displays a plain Gemini response followed by a response generated using retrieved document context. The RAG prompt instructs the model to acknowledge when the supplied documents do not contain the answer.
 
-### Question 1
+## Tests
 
-`Which review did the model misclassify in the sentiment experiment, and what did it predict?`
+The chunking and document-loading tests use Python's standard `unittest` framework and do not require a Gemini API key.
 
-```text
-<PASTE the full ask.py output>
+```bash
+python -m unittest discover -s tests -v
 ```
 
-Without RAG, the model had no context and asked for details. With RAG, it named review T04 and its Neutral prediction, matching my report.
+The tests cover:
+- Empty and short input
+- Maximum chunk size
+- Overlap between adjacent chunks
+- Invalid chunk configuration
+- Oversized single-line input
+- Loading Markdown and text files with source metadata
+- Missing data directory handling
 
-### Question 2
+The Gemini embedding, ChromaDB integration, retrieval quality, and answer-generation flow require separate integration testing with a configured API key and are not covered by these unit tests.
 
-`<PASTE the question you ran, for example the commit hash or Coral Flame one>`
+## Source documents
 
-```text
-<PASTE the full ask.py output>
-```
+The `data/` directory contains four project-related documents used as the knowledge base:
 
-### Question 3 (optional)
+- **Ajjiba AI notes** — project overview, features, technology stack, and design details.
+- **Internship summary** — work completed and tasks undertaken during the Valentius Kryptix internship.
+- **LLM API article** — notes on LLM API integration.
+- **Prompt engineering report** — experiments, prompts, observations, and results.
 
-`<PASTE another question>`
+These files are the system's knowledge source. Answers depend on their contents and the passages retrieved for a given question.
 
-```text
-<PASTE the full ask.py output>
-```
+## Design decisions
 
-## Evidence 3: The system doesn't make things up
+- **Bounded chunks:** Each chunk is limited to the configured word count, including very long paragraphs or single-line content.
+- **Overlap:** Neighbouring chunks share words to reduce the chance of losing context at boundaries.
+- **Task-specific embeddings:** Documents use `RETRIEVAL_DOCUMENT`; user questions use `RETRIEVAL_QUERY`.
+- **Persistent vector store:** ChromaDB stores embeddings locally in `chroma_db/`, which is ignored by Git.
+- **Source metadata:** Each stored chunk retains its source filename so answers can refer back to the originating document.
+- **Safer re-ingestion:** Existing chunk IDs are upserted and stale IDs are removed without discarding the entire collection first.
 
-Question: `Who is the CEO of Valentius Kryptix?`
+## Limitations and future improvements
 
-```text
-<PASTE the full ask.py output>
-```
+- The knowledge base is small and limited to the four included source documents.
+- Retrieval uses a fixed default top-k of four; retrieval quality should be evaluated with a larger set of representative questions.
+- The prompt encourages grounded answers but cannot guarantee that a generative model will never hallucinate. Verify important answers against the cited source documents.
+- The current chunker uses word counts rather than tokenizer-based token limits.
+- API retries, rate-limit handling, structured evaluation metrics, and a user interface are possible future enhancements.
+- Unit tests validate deterministic chunking and loading behaviour; live API and vector-database integration tests still need to be run in an environment with credentials.
 
-The documents don't contain this information, so the RAG answer says it doesn't know instead of guessing.
+## Security
 
-## Design notes and limitations
+- Store credentials only in a local `.env` file.
+- Do not commit API keys, local virtual environments, Python cache files, or the generated ChromaDB database.
+- Review source documents before adding them to the knowledge base, especially if they contain private or sensitive information.
 
-- Chunks are about 300 words so each one carries enough context without mixing unrelated topics. The 50-word overlap keeps facts from being cut off at chunk boundaries.
-- Retrieval uses a fixed top-k of 4. Questions whose answer spans many distant chunks may need a larger k.
-- The document set is small (32 chunks), so retrieval quality hasn't been tested at larger scale.
-- The generation prompt tells the model to answer only from context, which reduces but doesn't eliminate hallucination.
+## Internship context
 
-## Tech stack
-
-Python, ChromaDB, Google Gemini API (`google-genai`), python-dotenv.
+**Programme:** Valentius Kryptix — AI / Generative AI Internship  
+**Task:** Task 3 (AI-3) — Retrieval-Augmented Generation System  
+**Language:** Python  
+**Core technologies:** Google Gemini API, ChromaDB, python-dotenv
 
 ---
 
-Built during the Valentius Kryptix internship, Task 3 (RAG System).
+Built as a hands-on project to understand document ingestion, text chunking, embeddings, vector search, and context-grounded LLM responses.
