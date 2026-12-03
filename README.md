@@ -2,7 +2,7 @@
 
 A Retrieval-Augmented Generation (RAG) project built in Python for **Task 3 (AI-3)** of the Valentius Kryptix AI / Generative AI internship. It retrieves relevant passages from a small collection of Markdown documents and uses Google Gemini to generate an answer grounded in those passages.
 
-> **Project status:** Core pipeline and chunking tests are included. Live Gemini calls require your own API key and have not been represented here as verified test results.
+> **Project status:** Complete pipeline (chunking, embeddings, Chroma retrieval, grounded generation) with unit tests for chunking. Example outputs from live runs are shown in the Evidence section below. Running it yourself requires your own Gemini API key.
 
 ## Overview
 
