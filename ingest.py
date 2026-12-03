@@ -1,44 +1,74 @@
 import os
+
 import chromadb
 from dotenv import load_dotenv
 from google import genai
+
 from chunker import load_and_chunk
 
 load_dotenv()
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 EMBED_MODEL = "gemini-embedding-001"
-BATCH = 20
+COLLECTION_NAME = "internship_docs"
+BATCH_SIZE = 20
+DATABASE_PATH = "chroma_db"
 
 
-def embed(texts, task_type):
-    result = client.models.embed_content(
+def create_client():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise EnvironmentError("GEMINI_API_KEY is missing. Add it to .env.")
+    return genai.Client(api_key=api_key)
+
+
+def embed(texts, task_type, client=None):
+    if not texts:
+        return []
+    client = client or create_client()
+    response = client.models.embed_content(
         model=EMBED_MODEL,
         contents=texts,
         config={"task_type": task_type},
     )
-    return [e.values for e in result.embeddings]
+    if not response.embeddings or len(response.embeddings) != len(texts):
+        raise RuntimeError("Embedding API returned an unexpected number of vectors.")
+    return [item.values for item in response.embeddings]
+
+
+def ingest():
+    chunks = load_and_chunk()
+    if not chunks:
+        raise ValueError("No .md or .txt documents found in the data directory.")
+
+    client = create_client()
+    database = chromadb.PersistentClient(path=DATABASE_PATH)
+    collection = database.get_or_create_collection(
+        COLLECTION_NAME,
+        metadata={"hnsw:space": "cosine"},
+    )
+
+    active_ids = {chunk["chunk_id"] for chunk in chunks}
+    existing = collection.get(include=[])
+    stale_ids = [item for item in existing["ids"] if item not in active_ids]
+    if stale_ids:
+        collection.delete(ids=stale_ids)
+
+    for start in range(0, len(chunks), BATCH_SIZE):
+        batch = chunks[start:start + BATCH_SIZE]
+        vectors = embed([item["text"] for item in batch], "RETRIEVAL_DOCUMENT", client)
+        collection.upsert(
+            ids=[item["chunk_id"] for item in batch],
+            documents=[item["text"] for item in batch],
+            embeddings=vectors,
+            metadatas=[{"source": item["source"]} for item in batch],
+        )
+        print(f"Indexed {min(start + BATCH_SIZE, len(chunks))}/{len(chunks)} chunks")
+
+    print(f"Done. Collection contains {collection.count()} chunks.")
 
 
 if __name__ == "__main__":
-    chunks = load_and_chunk()
-    print(f"Loaded {len(chunks)} chunks")
-
-    db = chromadb.PersistentClient(path="chroma_db")
     try:
-        db.delete_collection("internship_docs")   # fresh start on every run
-    except Exception:
-        pass
-    collection = db.create_collection("internship_docs", metadata={"hnsw:space": "cosine"})
-
-    for i in range(0, len(chunks), BATCH):
-        batch = chunks[i:i + BATCH]
-        collection.add(
-            ids=[c["chunk_id"] for c in batch],
-            documents=[c["text"] for c in batch],
-            embeddings=embed([c["text"] for c in batch], "RETRIEVAL_DOCUMENT"),
-            metadatas=[{"source": c["source"]} for c in batch],
-        )
-        print(f"Stored {min(i + BATCH, len(chunks))}/{len(chunks)}")
-
-    print(f"\nDone. Collection holds {collection.count()} chunks.")
+        ingest()
+    except Exception as error:
+        raise SystemExit(f"Ingestion failed: {error}") from error
