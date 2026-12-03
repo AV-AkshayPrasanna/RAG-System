@@ -144,6 +144,41 @@ python ask.py "Which hex code is Ajjiba's Coral Flame colour?"
 
 The command displays a plain Gemini response followed by a response generated using retrieved document context. The RAG prompt instructs the model to acknowledge when the supplied documents do not contain the answer.
 
+## Evidence: with RAG vs. without RAG
+
+These outputs were produced by running `python ask.py` against the indexed documents (29 chunks from 4 files, about 7,000 words).
+
+### Question only my documents can answer
+
+`Which review did the model misclassify in the sentiment experiment, and what did it predict?`
+
+```text
+--- WITHOUT RAG (plain LLM) ---
+It looks like you didn't provide the context, code, or details about the specific sentiment experiment you are referring to!
+
+Could you please share the details of the experiment, the dataset, or the specific text of the reviews? Once you provide that information, I'd be happy to tell you which review was misclassified and what the model predicted.
+
+--- WITH RAG ---
+Based on the provided documents, the model misclassified review **T04** ("Great quality, but the packaging was terrible."). The expected sentiment for T04 was Negative, but the model predicted **Neutral** [Source: prompt_engineering_report.md].
+
+Chunks used: ['prompt_engineering_report-2', 'prompt_engineering_report-4', 'prompt_engineering_report-3', 'prompt_engineering_report-1']
+```
+
+The plain LLM has no access to my experiment and asks for details. The RAG system retrieves the right chunks from `prompt_engineering_report.md` and answers correctly: review T04 was expected to be Negative and the model predicted Neutral.
+
+### Grounding test: the answer is not in the documents
+
+`Who is the CEO of Valentius Kryptix?`
+
+```text
+--- WITH RAG ---
+I don't know based on the provided documents.
+
+Chunks used: ['internship_summary-0', 'internship_summary-2', 'prompt_engineering_report-0', 'internship_summary-1']
+```
+
+The documents don't name a CEO, so the RAG answer says it doesn't know instead of inventing one.
+
 ## Tests
 
 The chunking and document-loading tests use Python's standard `unittest` framework and do not require a Gemini API key.
